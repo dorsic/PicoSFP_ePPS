@@ -1,8 +1,10 @@
 /*
- * External-clock Pico 2: remove the onboard crystal and drive XIN with
- * the received encoded 10 MHz clock. Establish the clock and external board/SFP power
- * before connecting USB for diagnostics.
- */
+Note the on board XOCS has to be removed and the GPIO20 wired to Xin.
+The correct startup sequence is:
+    - connect 10MHz signal to GPIO20 (Xin)
+    - power on the board from external 5V supply to generate 3.3V on the board for SFP
+    - connect the USB cable to read the SFP status
+*/
 
 #include <stdio.h>
 #include "pico/stdlib.h"
@@ -24,11 +26,12 @@
 #define SFP_SCL_PIN 11
 #define SFP_DISABLE_PIN 7
 
-#define FREQ_IN_GPIO 21         // XOSC clock mirror output, sampled internally by the PIO decoder.
-#define FREQ_OUT_GPIO 18        // PIO-regenerated 10 MHz output, 50% duty cycle.
-#define PPS_OUT_GPIO 19         // Phase-adjusted PPS output.
-#define SYNC_OUT_GPIO 22        // Raw decoded PPS marker feeding the phase-delay state machines.
-#define PHASE_PRECEDE_CYCLES (80000000u-20u) // Nominal delay: 1 s minus 250 ns at 80 MHz; calibrate for the link.
+#define FREQ_IN_GPIO 21         // Modulated input clock (10 MHz), used as clk_ref instead of the XOSC. Do not change unless you change also picoDEC wwait instruction.
+#define FREQ_OUT_GPIO 18        // output clk_ref square wave (10 MHz)
+#define PPS_OUT_GPIO 19         // output PPS signal, that is phase aligned with the input clock
+#define SYNC_OUT_GPIO 22        // demodulated PPS signal, that needs to be phase shifted
+//#define PHASE_SHIFT_CYCLES 80000000-8000000-3-1    // correction to align the PPS output with source
+#define PHASE_PRECEDE_CYCLES (80000000u-17u) // correction to align the PPS output with source
 #define OUTPUT_WIDTH_CYCLES  (400000u)    // 5ms
 
 void configure_gpio() {
@@ -93,11 +96,11 @@ void pulseoffset(PIO pio, uint sm1, uint sm2, uint offset, uint sync_pin, uint o
 }
 
 void configure_pios() {
-    // Load the PIO programs.
+    // program the PIOs
     PIO pio = pio0;
     uint offset = pio_add_program(pio, &picodec_program);
 
-    // Configure the state machines and GPIO assignments.
+    // assign output pins and outout frequency to PIOs
     demodulate(pio, 0, offset, FREQ_IN_GPIO, SYNC_OUT_GPIO);  
 
     offset = pio_add_program(pio, &picosq_program);
@@ -106,6 +109,7 @@ void configure_pios() {
     pio = pio1;
     offset = pio_add_program(pio, &picopulseoffset_program);
     pulseoffset(pio, 2, 3, offset, SYNC_OUT_GPIO, PPS_OUT_GPIO);
+    //pio->txf[2] = PHASE_SHIFT_CYCLES; 
 }
 
 bool wait_gpio_high(uint gpio, uint32_t timeout_ms)
@@ -141,6 +145,7 @@ int main(void) {
 
     printf("\n# SFP reader started\n");
     printf("# XIN coarse measurement: %lu kHz; CPU: 80 MHz\n", (unsigned long)clock_startup_xin_khz());
+//    printf("# XIN coarse measurement: CPU: 150 MHz\n");
 
     /* Optional one-time EEPROM write, disabled by default:
      * static const uint8_t message[] = "ABC123TEST";
