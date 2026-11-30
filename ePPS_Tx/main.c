@@ -1,8 +1,10 @@
 /*
- * External-clock Pico 2: remove the onboard crystal and drive XIN with
- * the source 10 MHz reference. Establish the clock and external board/SFP power
- * before connecting USB for diagnostics.
- */
+Note the on board XOCS has to be removed and the GPIO20 wired to Xin.
+The correct startup sequence is:
+    - connect 10MHz signal to GPIO20 (Xin)
+    - power on the board from external 5V supply to generate 3.3V on the board for SFP
+    - connect the USB cable to read the SFP status
+*/
 
 #include <stdio.h>
 #include "pico/stdlib.h"
@@ -22,7 +24,7 @@
 #define SFP_SCL_PIN 11
 #define SFP_DISABLE_PIN 7
 
-#define PPS_IN_GPIO 16              // PPS input sampled through the configured PIO JMP pin.
+#define PPS_IN_GPIO 16
 #define OUT_GPIO 17
 //#define PPS_SIM_GPIO 19
 
@@ -32,6 +34,7 @@ void blink_pin_forever(PIO pio, uint sm, uint offset, uint out_pin, uint pps_pin
     pio_sm_set_consecutive_pindirs(pio, sm, out_pin, 1, true);
     pio_sm_config c = picoenc_program_get_default_config(offset);
     sm_config_set_sideset_pins(&c, out_pin);
+    sm_config_set_in_pins(&c, pps_pin);
     sm_config_set_jmp_pin(&c, pps_pin);
     pio_sm_init(pio, sm, offset, &c);
     pio_sm_set_enabled(pio, sm, true);
@@ -57,11 +60,11 @@ void configure_gpio() {
 }
 
 void configure_pios() {
-    // Load the PIO programs.
+    // program the PIOs
     PIO pio = pio0;
     uint offset = pio_add_program(pio, &picoenc_program);
 
-    // Configure the state machines and GPIO assignments.
+    // assign output pins and outout frequency to PIOs
     blink_pin_forever(pio, 0, offset, OUT_GPIO, PPS_IN_GPIO);  
 }
 

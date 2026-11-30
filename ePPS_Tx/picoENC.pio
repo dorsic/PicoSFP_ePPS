@@ -1,38 +1,39 @@
 .program picoenc
 
-; Encode PPS on a continuous 10 MHz carrier using an 80 MHz PIO clock.
-; PPS LOW: repeated 50% duty cycles (4 clocks HIGH, 4 LOW).
-; PPS HIGH: alternating 25% and 75% duty cycles (2/6, then 6/2 clocks).
-; Each encoded pair is balanced: 8 clocks HIGH and 8 LOW over 200 ns.
-; Sample PPS at the start of each normal cycle or complete encoded pair.
-; For repeatable timing, align PPS to the reference-derived system clock.
-;
-; Configuration: JMP_PIN = PPS input; SIDESET_BASE = carrier output.
+; Start the carrier on the first PPS rising edge after boot, then encode PPS
+; on a continuous 10 MHz carrier using the 80 MHz PIO clock. The initial
+; edge is recognized by the PIO synchronizer; capture quantization is one
+; sys_clk cycle (12.5 ns). PPS LOW: 50% duty. PPS HIGH: alternating 25/75.
+; JMP_PIN = PPS input; SIDESET_BASE = encoded output.
 ;
 ; Version:
 ; 17-Nov-2026  Marek Dorsic (.md)
 
 .side_set 1
 
+; Hold output LOW and wait for the next complete PPS rising edge. The first
+; carrier rising edge is launched immediately after the synchronized edge.
+    set pins 0          side 0
+    wait 0 pin 0        side 0
+    wait 1 pin 0        side 0
+
 .wrap_target
 cycle:
-    jmp pin encoded_pair side 1 ; Rising edge; sample PPS
+    jmp pin encoded_pair side 1 ; Sample PPS; start carrier HIGH half-cycle
 
-; PPS LOW: HIGH 4 cycles, LOW 4 cycles.
+; PPS LOW: HIGH 4 clocks, LOW 4 clocks.
     nop                  side 1 [2]
     jmp cycle            side 0 [3]
 
-; PPS HIGH: complete a balanced pair of carrier cycles.
+; PPS HIGH: complete a balanced 25%/75% pair.
 encoded_pair:
-; First cycle: HIGH 2 cycles, LOW 6 cycles.
-; The initial JMP already supplied the first HIGH cycle.
+; First cycle: HIGH 2 clocks, LOW 6 clocks. Initial JMP supplied first HIGH.
     nop                  side 1
     nop                  side 0 [5]
 
-; Second cycle: HIGH 6 cycles, LOW 2 cycles.
+; Second cycle: HIGH 6 clocks, LOW 2 clocks.
     nop                  side 1 [5]
     jmp cycle            side 0 [1]
 .wrap
 
-; webmaster@smu.sk
 
